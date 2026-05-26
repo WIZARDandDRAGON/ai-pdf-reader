@@ -1,0 +1,139 @@
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+let pdfDoc = null, pageNum = 1, totalPages = 1, currentScale = 1.5;
+
+const fileInput = document.getElementById('file-input');
+const canvas = document.getElementById('pdf-canvas');
+const ctx = canvas.getContext('2d');
+const textLayerDiv = document.getElementById('text-layer');
+const selectedTextDiv = document.getElementById('selected-text');
+const translateBtn = document.getElementById('translate-btn');
+const translationResult = document.getElementById('translation-result');
+const askBtn = document.getElementById('ask-btn');
+const questionInput = document.getElementById('question-input');
+const qaResult = document.getElementById('qa-result');
+const prevBtn = document.getElementById('prev-page');
+const nextBtn = document.getElementById('next-page');
+const pageInfoSpan = document.getElementById('page-info');
+const fullPaperStatus = document.getElementById('full-paper-status');
+const fullQuestionInput = document.getElementById('full-question-input');
+const fullAskBtn = document.getElementById('full-ask-btn');
+const fullQaResult = document.getElementById('full-qa-result');
+
+// 上传并加载 PDF
+fileInput.addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file || file.type !== 'application/pdf') return;
+
+  const arrayBuffer = await file.arrayBuffer();
+  pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  totalPages = pdfDoc.numPages;
+  pageNum = 1;
+  renderPage(pageNum);
+
+  // 上传后端提取全文
+  fullPaperStatus.textContent = '正在提取论文全文...';
+  try {
+    const formData = new FormData();
+    formData.append('pdf', file);
+    const res = await fetch('/api/upload', { method: 'POST', body: formData });
+    const data = await res.json();
+    if (data.success) {
+      fullPaperStatus.innerHTML = `✅ 论文全文已提取（约 ${data.textLength} 字符）<br>预览：${data.preview}...`;
+    } else {
+      fullPaperStatus.textContent = '❌ 全文提取失败: ' + data.error;
+    }
+  } catch (err) {
+    fullPaperStatus.textContent = '❌ 全文提取出错: ' + err.message;
+  }
+});
+
+async function renderPage(num) {
+  const page = await pdfDoc.getPage(num);
+  const viewport = page.getViewport({ scale: currentScale });
+  canvas.width = viewport.width; canvas.height = viewport.height;
+  canvas.style.width = viewport.width + 'px'; canvas.style.height = viewport.height + 'px';
+  await page.render({ canvasContext: ctx, viewport }).promise;
+
+  const textContent = await page.getTextContent();
+  textLayerDiv.innerHTML = '';
+  textLayerDiv.style.width = viewport.width + 'px';
+  textLayerDiv.style.height = viewport.height + 'px';
+  textContent.items.forEach((item) => {
+    const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+    const angle = Math.atan2(tx[1], tx[0]);
+    const span = document.createElement('span');
+    span.textContent = item.str;
+    span.style.left = tx[4] + 'px';
+    span.style.top  = tx[5] + 'px';
+    span.style.fontSize = Math.sqrt(tx[0] ** 2 + tx[1] ** 2) + 'px';
+    span.style.fontFamily = item.fontName || 'sans-serif';
+    span.style.transform = `rotate(${angle}rad)`;
+    span.style.transformOrigin = 'left bottom';
+    textLayerDiv.appendChild(span);
+  });
+  pageInfoSpan.textContent = `第 ${num} 页 / 共 ${totalPages} 页`;
+}
+
+prevBtn.onclick = () => { if (pageNum > 1) { pageNum--; renderPage(pageNum); } };
+nextBtn.onclick = () => { if (pageNum < totalPages) { pageNum++; renderPage(pageNum); } };
+
+function getSelectedText() { return window.getSelection().toString().trim(); }
+document.addEventListener('mouseup', () => {
+  const text = getSelectedText();
+  selectedTextDiv.textContent = text || '请先在 PDF 中选中一段文字';
+});
+
+async function callAI(messages) {
+  const res = await fetch('/api/chat', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ messages }),
+  });
+  const data = await res.json();
+  if (!data.success) throw new Error(data.error);
+  return data.reply;
+}
+
+translateBtn.onclick = async () => {
+  const text = getSelectedText();
+  if (!text) return alert('请先选中一段文字');
+  translationResult.textContent = '翻译中...';
+  try {
+    const reply = await callAI([
+      { role: 'system', content: '你是一个学术翻译助手。请将用户输入的英文翻译成准确、通顺的中文，保留专业术语。' },
+      { role: 'user', content: text },
+    ]);
+    translationResult.textContent = reply;
+  } catch (err) { translationResult.textContent = '翻译失败：' + err.message; }
+};
+
+askBtn.onclick = async () => {
+  const text = getSelectedText();
+  const question = questionInput.value.trim();
+  if (!text) return alert('请先选中一段文字');
+  if (!question) return alert('请输入你的问题');
+  qaResult.textContent = '思考中...';
+  try {
+    const reply = await callAI([
+      { role: 'system', content: '你是一个学术论文解读助手。请基于用户提供的论文片段回答后续问题。' },
+      { role: 'user', content: `以下是从论文中选中的内容：\n"""\n${text}\n"""\n\n我的问题是：${question}` },
+    ]);
+    qaResult.textContent = reply;
+  } catch (err) { qaResult.textContent = '提问失败：' + err.message; }
+};
+
+fullAskBtn.onclick = async () => {
+  const question = fullQuestionInput.value.trim();
+  if (!question) return alert('请输入你的问题');
+  fullQaResult.textContent = '正在分析整篇论文，请稍候...';
+  try {
+    const res = await fetch('/api/ask-full', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question }),
+    });
+    const data = await res.json();
+    if (data.success) fullQaResult.textContent = data.reply;
+    else fullQaResult.textContent = '提问失败：' + data.error;
+  } catch (err) { fullQaResult.textContent = '请求出错：' + err.message; }
+};

@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <title>论文AI助手</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="app">
+    <div id="pdf-panel">
+      <input type="file" id="file-input" accept=".pdf">
+      <div id="pdf-container">
+        <canvas id="pdf-canvas"></canvas>
+        <div id="text-layer"></div>
+      </div>
+      <div id="page-controls">
+        <button id="prev-page">上一页</button>
+        <span id="page-info">第 1 页 / 共 1 页</span>
+        <button id="next-page">下一页</button>
+      </div>
+    </div>
+
+    <div id="action-panel">
+      <h3>选中的文字</h3>
+      <div id="selected-text" class="box">请先在 PDF 中选中一段文字</div>
+      <button id="translate-btn">翻译成中文</button>
+      <div id="translation-result" class="box"></div>
+
+      <hr>
+      <h3>基于选中内容提问</h3>
+      <textarea id="question-input" placeholder="输入你的问题..."></textarea>
+      <button id="ask-btn">提问</button>
+      <div id="qa-result" class="box"></div>
+
+      <hr>
+      <h3>基于整篇论文提问</h3>
+      <div id="full-paper-status" class="box" style="font-size:0.9em; color:#666;">请先上传 PDF 文件</div>
+      <textarea id="full-question-input" placeholder="针对整篇论文提问，例如：这篇论文的主要贡献是什么？"></textarea>
+      <button id="full-ask-btn">全文提问</button>
+      <div id="full-qa-result" class="box"></div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="script.js"></script>
+</body>
+</html>
