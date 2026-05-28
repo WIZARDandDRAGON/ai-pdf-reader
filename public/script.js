@@ -22,7 +22,11 @@ const fullQuestionInput = document.getElementById('full-question-input');
 const fullAskBtn = document.getElementById('full-ask-btn');
 const fullQaResult = document.getElementById('full-qa-result');
 
-// ---------- 1. 上传 PDF 并渲染 + 提取全文 ----------
+// 分隔条和面板
+const divider = document.getElementById('divider');
+const pdfPanel = document.getElementById('pdf-panel');
+
+// ---------- 1. 上传 PDF ----------
 fileInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file || file.type !== 'application/pdf') return;
@@ -31,9 +35,16 @@ fileInput.addEventListener('change', async (e) => {
   pdfDoc = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
   totalPages = pdfDoc.numPages;
   pageNum = 1;
+
+  // 根据当前面板宽度计算合适的缩放比例
+  const firstPage = await pdfDoc.getPage(1);
+  const containerWidth = pdfPanel.clientWidth - 40;  // 左右各 20px 的 padding
+  const defaultViewport = firstPage.getViewport({ scale: 1 });
+  currentScale = containerWidth / defaultViewport.width;
+
   renderPage(pageNum);
 
-  // 上传给后端提取全文（用于整篇论文提问）
+  // 上传给后端提取全文
   fullPaperStatus.textContent = '正在提取论文全文...';
   try {
     const formData = new FormData();
@@ -50,7 +61,7 @@ fileInput.addEventListener('change', async (e) => {
   }
 });
 
-// ---------- 2. 渲染页面（新版 API，精准选中） ----------
+// ---------- 2. 渲染页面 ----------
 async function renderPage(num) {
   const page = await pdfDoc.getPage(num);
   const viewport = page.getViewport({ scale: currentScale });
@@ -60,21 +71,14 @@ async function renderPage(num) {
   canvas.style.width = viewport.width + 'px';
   canvas.style.height = viewport.height + 'px';
 
-  // 画 PDF 背景
   await page.render({ canvasContext: ctx, viewport }).promise;
 
-  // 清除旧的文本层
   textLayerDiv.innerHTML = '';
-
-  // 获取文本内容并渲染到 textLayerDiv
-  const textContent = await page.getTextContent();
   textLayerDiv.style.width = viewport.width + 'px';
   textLayerDiv.style.height = viewport.height + 'px';
-
-  // 必须设置 CSS 变量，否则文字层比例可能错误
   textLayerDiv.style.setProperty('--scale-factor', viewport.scale);
 
-  // 使用新版 API 创建可选中文本层
+  const textContent = await page.getTextContent();
   await pdfjsLib.renderTextLayer({
     textContentSource: textContent,
     container: textLayerDiv,
@@ -96,15 +100,13 @@ nextBtn.onclick = () => {
   renderPage(pageNum);
 };
 
-// ---------- 4. 选中文字显示 ----------
+// ---------- 4. 选中文字（可编辑） ----------
 function getSelectedText() {
   return selectedTextTextarea.value.trim();
 }
 
 document.addEventListener('mouseup', (e) => {
-  // 如果鼠标松开在 textarea 内，不覆盖（允许用户手动编辑）
   if (e.target === selectedTextTextarea || selectedTextTextarea.contains(e.target)) return;
-  
   const selection = window.getSelection().toString().trim();
   if (selection) {
     selectedTextTextarea.value = selection;
@@ -123,10 +125,10 @@ async function callAI(messages) {
   return data.reply;
 }
 
-// ---------- 6. 翻译选中文字 ----------
+// ---------- 6. 翻译 ----------
 translateBtn.onclick = async () => {
   const text = getSelectedText();
-  if (!text) return alert('请先选中一段文字');
+  if (!text) return alert('请先选中一段文字或输入文本');
   translationResult.textContent = '翻译中...';
   try {
     const reply = await callAI([
@@ -139,11 +141,11 @@ translateBtn.onclick = async () => {
   }
 };
 
-// ---------- 7. 基于选中文字提问 ----------
+// ---------- 7. 基于选中提问 ----------
 askBtn.onclick = async () => {
   const text = getSelectedText();
   const question = questionInput.value.trim();
-  if (!text) return alert('请先选中一段文字');
+  if (!text) return alert('请先选中一段文字或输入文本');
   if (!question) return alert('请输入你的问题');
   qaResult.textContent = '思考中...';
   try {
@@ -157,7 +159,7 @@ askBtn.onclick = async () => {
   }
 };
 
-// ---------- 8. 基于整篇论文提问 ----------
+// ---------- 8. 全文提问 ----------
 fullAskBtn.onclick = async () => {
   const question = fullQuestionInput.value.trim();
   if (!question) return alert('请输入你的问题');
@@ -175,3 +177,46 @@ fullAskBtn.onclick = async () => {
     fullQaResult.textContent = '请求出错：' + err.message;
   }
 };
+
+// ========== 9. 拖拽调节左右区域大小 ==========
+let isDragging = false;
+
+divider.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  divider.classList.add('active');
+  document.body.style.cursor = 'col-resize';
+  document.body.style.userSelect = 'none';
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+
+  const appRect = document.getElementById('app').getBoundingClientRect();
+  const newWidth = e.clientX - appRect.left;
+
+  // 限制最小/最大宽度，避免功能区被挤没
+  if (newWidth >= 300 && newWidth <= appRect.width - 300) {
+    pdfPanel.style.width = newWidth + 'px';
+  }
+});
+
+document.addEventListener('mouseup', async () => {
+  if (!isDragging) return;
+  isDragging = false;
+  divider.classList.remove('active');
+  document.body.style.cursor = '';
+  document.body.style.userSelect = '';
+
+  // 拖拽结束后重新渲染当前页，适配新宽度（使用 pdfPanel 的宽度）
+  if (pdfDoc) {
+    // 让浏览器有时间完成布局再读取宽度
+    requestAnimationFrame(async () => {
+      const containerWidth = pdfPanel.clientWidth - 40;  // 减去 padding
+      const page = await pdfDoc.getPage(pageNum);
+      const defaultViewport = page.getViewport({ scale: 1 });
+      currentScale = containerWidth / defaultViewport.width;
+      renderPage(pageNum);
+    });
+  }
+});
