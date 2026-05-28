@@ -8,7 +8,7 @@ const fileInput = document.getElementById('file-input');
 const canvas = document.getElementById('pdf-canvas');
 const ctx = canvas.getContext('2d');
 const textLayerDiv = document.getElementById('text-layer');
-const selectedTextDiv = document.getElementById('selected-text');
+const selectedTextTextarea = document.getElementById('selected-text');
 const translateBtn = document.getElementById('translate-btn');
 const translationResult = document.getElementById('translation-result');
 const askBtn = document.getElementById('ask-btn');
@@ -98,11 +98,17 @@ nextBtn.onclick = () => {
 
 // ---------- 4. 选中文字显示 ----------
 function getSelectedText() {
-  return window.getSelection().toString().trim();
+  return selectedTextTextarea.value.trim();
 }
-document.addEventListener('mouseup', () => {
-  const text = getSelectedText();
-  selectedTextDiv.textContent = text || '请先在 PDF 中选中一段文字';
+
+document.addEventListener('mouseup', (e) => {
+  // 如果鼠标松开在 textarea 内，不覆盖（允许用户手动编辑）
+  if (e.target === selectedTextTextarea || selectedTextTextarea.contains(e.target)) return;
+  
+  const selection = window.getSelection().toString().trim();
+  if (selection) {
+    selectedTextTextarea.value = selection;
+  }
 });
 
 // ---------- 5. 调用后端 AI ----------
