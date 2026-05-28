@@ -5,31 +5,26 @@ const multer = require('multer');
 require('dotenv').config();
 const OpenAI = require('openai');
 
-// 导入 pdfjs-dist（无需指定 legacy 路径）
 const pdfjsLib = require('pdfjs-dist');
-pdfjsLib.GlobalWorkerOptions.workerSrc = false; // Node 端不需要 worker
+pdfjsLib.GlobalWorkerOptions.workerSrc = false;
 
 const app = express();
 const port = 3000;
 
-// 初始化 DeepSeek 客户端
 const openai = new OpenAI({
   apiKey: process.env.DEEPSEEK_API_KEY,
   baseURL: 'https://api.deepseek.com/v1',
 });
 
-// 中间件
 app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// 配置文件上传（存内存）
 const upload = multer({ storage: multer.memoryStorage() });
 
-// 全局变量：保存最新上传的论文全文
 let fullPaperText = '';
 
-// ========== 处理选中文字（翻译/提问） ==========
+// ========== 处理选中文字 ==========
 app.post('/api/chat', async (req, res) => {
   try {
     const { messages } = req.body;
@@ -46,14 +41,13 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
-// ========== 上传 PDF 并提取全文 ==========
+// ========== 上传 PDF 并提取全文（双栏合并） ==========
 app.post('/api/upload', upload.single('pdf'), async (req, res) => {
   try {
     if (!req.file) {
       return res.status(400).json({ success: false, error: '没有上传文件' });
     }
 
-    // 将 Buffer 转换为 Uint8Array
     const uint8Array = new Uint8Array(req.file.buffer);
     const loadingTask = pdfjsLib.getDocument({ data: uint8Array });
     const pdfDoc = await loadingTask.promise;
@@ -61,8 +55,57 @@ app.post('/api/upload', upload.single('pdf'), async (req, res) => {
 
     for (let i = 1; i <= pdfDoc.numPages; i++) {
       const page = await pdfDoc.getPage(i);
-      const content = await page.getTextContent();
-      const pageText = content.items.map(item => item.str).join(' ');
+      const textContent = await page.getTextContent();
+      const viewport = page.getViewport({ scale: 1 });
+
+      const items = textContent.items.map(item => {
+        const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
+        return {
+          text: item.str,
+          x: tx[4],
+          y: tx[5],
+          width: item.width,
+          height: item.height,
+        };
+      });
+
+      const xValues = items.map(item => item.x);
+      const minX = Math.min(...xValues);
+      const maxX = Math.max(...xValues);
+      const pageWidth = maxX - minX;
+      const midX = minX + pageWidth / 2;
+
+      const leftItems = items.filter(item => item.x < midX);
+      const rightItems = items.filter(item => item.x >= midX);
+
+      const isTwoColumn = leftItems.length > 0 && rightItems.length > 0 &&
+        Math.abs(leftItems.length - rightItems.length) < Math.max(leftItems.length, rightItems.length) * 0.8;
+
+      let pageText = '';
+
+      if (isTwoColumn) {
+        leftItems.sort((a, b) => b.y - a.y);
+        rightItems.sort((a, b) => b.y - a.y);
+
+        const tolerance = 5;
+        let leftLines = groupItemsByLine(leftItems, tolerance);
+        let rightLines = groupItemsByLine(rightItems, tolerance);
+
+        const maxLines = Math.max(leftLines.length, rightLines.length);
+        for (let j = 0; j < maxLines; j++) {
+          if (j < leftLines.length) pageText += leftLines[j] + ' ';
+          if (j < rightLines.length) pageText += rightLines[j] + ' ';
+          pageText += '\n';
+        }
+      } else {
+        items.sort((a, b) => {
+          const yDiff = b.y - a.y;
+          if (Math.abs(yDiff) > 5) return yDiff;
+          return a.x - b.x;
+        });
+        pageText = items.map(item => item.text).join(' ') + '\n';
+      }
+
       fullText += pageText + '\n';
     }
 
@@ -109,6 +152,31 @@ app.post('/api/ask-full', async (req, res) => {
     res.status(500).json({ success: false, error: error.message });
   }
 });
+
+// 辅助函数
+function groupItemsByLine(items, tolerance) {
+  const lines = [];
+  let currentLine = [];
+  let currentY = null;
+
+  for (const item of items) {
+    if (currentY === null || Math.abs(item.y - currentY) <= tolerance) {
+      currentLine.push(item);
+    } else {
+      currentLine.sort((a, b) => a.x - b.x);
+      lines.push(currentLine.map(item => item.text).join(' '));
+      currentLine = [item];
+    }
+    currentY = item.y;
+  }
+
+  if (currentLine.length > 0) {
+    currentLine.sort((a, b) => a.x - b.x);
+    lines.push(currentLine.map(item => item.text).join(' '));
+  }
+
+  return lines;
+}
 
 app.listen(port, () => {
   console.log(`服务已启动：http://localhost:${port}`);

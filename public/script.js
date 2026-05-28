@@ -22,9 +22,9 @@ const fullQuestionInput = document.getElementById('full-question-input');
 const fullAskBtn = document.getElementById('full-ask-btn');
 const fullQaResult = document.getElementById('full-qa-result');
 
-// 分隔条和面板
 const divider = document.getElementById('divider');
 const pdfPanel = document.getElementById('pdf-panel');
+const pdfContainer = document.getElementById('pdf-container');
 
 // ---------- 1. 上传 PDF ----------
 fileInput.addEventListener('change', async (e) => {
@@ -36,9 +36,9 @@ fileInput.addEventListener('change', async (e) => {
   totalPages = pdfDoc.numPages;
   pageNum = 1;
 
-  // 根据当前面板宽度计算合适的缩放比例
+  // 根据容器宽度计算缩放比例
   const firstPage = await pdfDoc.getPage(1);
-  const containerWidth = pdfPanel.clientWidth - 40;  // 左右各 20px 的 padding
+  const containerWidth = pdfContainer.clientWidth;
   const defaultViewport = firstPage.getViewport({ scale: 1 });
   currentScale = containerWidth / defaultViewport.width;
 
@@ -94,6 +94,7 @@ prevBtn.onclick = () => {
   pageNum--;
   renderPage(pageNum);
 };
+
 nextBtn.onclick = () => {
   if (pageNum >= totalPages) return;
   pageNum++;
@@ -195,7 +196,6 @@ document.addEventListener('mousemove', (e) => {
   const appRect = document.getElementById('app').getBoundingClientRect();
   const newWidth = e.clientX - appRect.left;
 
-  // 限制最小/最大宽度，避免功能区被挤没
   if (newWidth >= 300 && newWidth <= appRect.width - 300) {
     pdfPanel.style.width = newWidth + 'px';
   }
@@ -208,11 +208,9 @@ document.addEventListener('mouseup', async () => {
   document.body.style.cursor = '';
   document.body.style.userSelect = '';
 
-  // 拖拽结束后重新渲染当前页，适配新宽度（使用 pdfPanel 的宽度）
   if (pdfDoc) {
-    // 让浏览器有时间完成布局再读取宽度
     requestAnimationFrame(async () => {
-      const containerWidth = pdfPanel.clientWidth - 40;  // 减去 padding
+      const containerWidth = pdfContainer.clientWidth;
       const page = await pdfDoc.getPage(pageNum);
       const defaultViewport = page.getViewport({ scale: 1 });
       currentScale = containerWidth / defaultViewport.width;
