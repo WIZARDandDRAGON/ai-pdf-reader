@@ -3,6 +3,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc =
 
 let pdfDoc = null, pageNum = 1, totalPages = 1, currentScale = 1.5;
 
+// DOM 元素
 const fileInput = document.getElementById('file-input');
 const canvas = document.getElementById('pdf-canvas');
 const ctx = canvas.getContext('2d');
@@ -21,7 +22,7 @@ const fullQuestionInput = document.getElementById('full-question-input');
 const fullAskBtn = document.getElementById('full-ask-btn');
 const fullQaResult = document.getElementById('full-qa-result');
 
-// 上传并加载 PDF
+// ---------- 1. 上传 PDF 并渲染 + 提取全文 ----------
 fileInput.addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file || file.type !== 'application/pdf') return;
@@ -32,7 +33,7 @@ fileInput.addEventListener('change', async (e) => {
   pageNum = 1;
   renderPage(pageNum);
 
-  // 上传后端提取全文
+  // 上传给后端提取全文（用于整篇论文提问）
   fullPaperStatus.textContent = '正在提取论文全文...';
   try {
     const formData = new FormData();
@@ -49,45 +50,66 @@ fileInput.addEventListener('change', async (e) => {
   }
 });
 
+// ---------- 2. 渲染页面（新版 API，精准选中） ----------
 async function renderPage(num) {
   const page = await pdfDoc.getPage(num);
   const viewport = page.getViewport({ scale: currentScale });
-  canvas.width = viewport.width; canvas.height = viewport.height;
-  canvas.style.width = viewport.width + 'px'; canvas.style.height = viewport.height + 'px';
+
+  canvas.width = viewport.width;
+  canvas.height = viewport.height;
+  canvas.style.width = viewport.width + 'px';
+  canvas.style.height = viewport.height + 'px';
+
+  // 画 PDF 背景
   await page.render({ canvasContext: ctx, viewport }).promise;
 
-  const textContent = await page.getTextContent();
+  // 清除旧的文本层
   textLayerDiv.innerHTML = '';
+
+  // 获取文本内容并渲染到 textLayerDiv
+  const textContent = await page.getTextContent();
   textLayerDiv.style.width = viewport.width + 'px';
   textLayerDiv.style.height = viewport.height + 'px';
-  textContent.items.forEach((item) => {
-    const tx = pdfjsLib.Util.transform(viewport.transform, item.transform);
-    const angle = Math.atan2(tx[1], tx[0]);
-    const span = document.createElement('span');
-    span.textContent = item.str;
-    span.style.left = tx[4] + 'px';
-    span.style.top  = tx[5] + 'px';
-    span.style.fontSize = Math.sqrt(tx[0] ** 2 + tx[1] ** 2) + 'px';
-    span.style.fontFamily = item.fontName || 'sans-serif';
-    span.style.transform = `rotate(${angle}rad)`;
-    span.style.transformOrigin = 'left bottom';
-    textLayerDiv.appendChild(span);
+
+  // 必须设置 CSS 变量，否则文字层比例可能错误
+  textLayerDiv.style.setProperty('--scale-factor', viewport.scale);
+
+  // 使用新版 API 创建可选中文本层
+  await pdfjsLib.renderTextLayer({
+    textContentSource: textContent,
+    container: textLayerDiv,
+    viewport: viewport,
   });
+
   pageInfoSpan.textContent = `第 ${num} 页 / 共 ${totalPages} 页`;
 }
 
-prevBtn.onclick = () => { if (pageNum > 1) { pageNum--; renderPage(pageNum); } };
-nextBtn.onclick = () => { if (pageNum < totalPages) { pageNum++; renderPage(pageNum); } };
+// ---------- 3. 翻页 ----------
+prevBtn.onclick = () => {
+  if (pageNum <= 1) return;
+  pageNum--;
+  renderPage(pageNum);
+};
+nextBtn.onclick = () => {
+  if (pageNum >= totalPages) return;
+  pageNum++;
+  renderPage(pageNum);
+};
 
-function getSelectedText() { return window.getSelection().toString().trim(); }
+// ---------- 4. 选中文字显示 ----------
+function getSelectedText() {
+  return window.getSelection().toString().trim();
+}
 document.addEventListener('mouseup', () => {
   const text = getSelectedText();
   selectedTextDiv.textContent = text || '请先在 PDF 中选中一段文字';
 });
 
+// ---------- 5. 调用后端 AI ----------
 async function callAI(messages) {
   const res = await fetch('/api/chat', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ messages }),
   });
   const data = await res.json();
@@ -95,6 +117,7 @@ async function callAI(messages) {
   return data.reply;
 }
 
+// ---------- 6. 翻译选中文字 ----------
 translateBtn.onclick = async () => {
   const text = getSelectedText();
   if (!text) return alert('请先选中一段文字');
@@ -105,9 +128,12 @@ translateBtn.onclick = async () => {
       { role: 'user', content: text },
     ]);
     translationResult.textContent = reply;
-  } catch (err) { translationResult.textContent = '翻译失败：' + err.message; }
+  } catch (err) {
+    translationResult.textContent = '翻译失败：' + err.message;
+  }
 };
 
+// ---------- 7. 基于选中文字提问 ----------
 askBtn.onclick = async () => {
   const text = getSelectedText();
   const question = questionInput.value.trim();
@@ -120,20 +146,26 @@ askBtn.onclick = async () => {
       { role: 'user', content: `以下是从论文中选中的内容：\n"""\n${text}\n"""\n\n我的问题是：${question}` },
     ]);
     qaResult.textContent = reply;
-  } catch (err) { qaResult.textContent = '提问失败：' + err.message; }
+  } catch (err) {
+    qaResult.textContent = '提问失败：' + err.message;
+  }
 };
 
+// ---------- 8. 基于整篇论文提问 ----------
 fullAskBtn.onclick = async () => {
   const question = fullQuestionInput.value.trim();
   if (!question) return alert('请输入你的问题');
   fullQaResult.textContent = '正在分析整篇论文，请稍候...';
   try {
     const res = await fetch('/api/ask-full', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ question }),
     });
     const data = await res.json();
     if (data.success) fullQaResult.textContent = data.reply;
     else fullQaResult.textContent = '提问失败：' + data.error;
-  } catch (err) { fullQaResult.textContent = '请求出错：' + err.message; }
+  } catch (err) {
+    fullQaResult.textContent = '请求出错：' + err.message;
+  }
 };
