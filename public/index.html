@@ -24,6 +24,31 @@
     <div id="divider"></div>
 
     <div id="action-panel">
+      <!-- API 设置面板 -->
+      <div id="api-settings">
+        <div id="api-settings-header">
+          <h3>⚙️ API 设置</h3>
+          <button id="api-settings-toggle" title="展开/收起">▼</button>
+        </div>
+        <div id="api-settings-body">
+          <label for="api-key-input">API Key</label>
+          <input type="password" id="api-key-input" placeholder="sk-..." autocomplete="off">
+
+          <label for="api-base-url-input">Base URL</label>
+          <input type="text" id="api-base-url-input" placeholder="https://api.deepseek.com/v1">
+
+          <label for="api-model-input">模型名称</label>
+          <input type="text" id="api-model-input" placeholder="deepseek-chat">
+
+          <div id="api-settings-actions">
+            <button id="api-save-btn">💾 保存设置</button>
+            <span id="api-save-status"></span>
+          </div>
+        </div>
+      </div>
+
+      <hr>
+
       <h3>选中的文字（可编辑）</h3>
       <textarea id="selected-text" class="box" placeholder="选中文字后会自动出现在这里，你可以编辑修改..."></textarea>
       <button id="translate-btn">翻译成中文</button>
@@ -44,7 +69,7 @@
     </div>
   </div>
 
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="/pdfjs/pdf.min.js"></script>
   <script src="script.js"></script>
 </body>
 </html>

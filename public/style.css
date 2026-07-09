@@ -73,3 +73,110 @@ button { margin: 5px 0; padding: 8px 16px; cursor: pointer; }
   resize: vertical;
   min-height: 60px;
 }
+
+/* ========== API 设置面板 ========== */
+#api-settings {
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  margin-bottom: 12px;
+  overflow: hidden;
+}
+
+#api-settings-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px;
+  background: #f0f4f8;
+  cursor: pointer;
+  user-select: none;
+}
+
+#api-settings-header h3 {
+  font-size: 0.95em;
+  margin: 0;
+  color: #333;
+}
+
+#api-settings-toggle {
+  background: none;
+  border: none;
+  font-size: 0.8em;
+  cursor: pointer;
+  color: #666;
+  padding: 2px 6px;
+  transition: transform 0.2s;
+}
+
+#api-settings-toggle.collapsed {
+  transform: rotate(-90deg);
+}
+
+#api-settings-body {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+#api-settings-body.collapsed {
+  display: none;
+}
+
+#api-settings-body label {
+  font-size: 0.82em;
+  font-weight: 600;
+  color: #555;
+  margin-top: 4px;
+}
+
+#api-settings-body input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  font-size: 0.85em;
+  transition: border-color 0.2s;
+}
+
+#api-settings-body input:focus {
+  outline: none;
+  border-color: #007acc;
+  box-shadow: 0 0 0 2px rgba(0, 122, 204, 0.15);
+}
+
+#api-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+#api-save-btn {
+  padding: 7px 16px;
+  background: #007acc;
+  color: #fff;
+  border: none;
+  border-radius: 4px;
+  font-size: 0.85em;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+#api-save-btn:hover {
+  background: #005a9e;
+}
+
+#api-save-status {
+  font-size: 0.82em;
+  color: #666;
+}
+
+#api-save-status.success {
+  color: #2e7d32;
+}
+
+#api-save-status.error {
+  color: #c62828;
+}

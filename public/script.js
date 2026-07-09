@@ -1,5 +1,4 @@
-pdfjsLib.GlobalWorkerOptions.workerSrc =
-  'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/pdf.worker.min.js';
 
 let pdfDoc = null, pageNum = 1, totalPages = 1, currentScale = 1.5;
 
@@ -179,7 +178,92 @@ fullAskBtn.onclick = async () => {
   }
 };
 
-// ========== 9. 拖拽调节左右区域大小 ==========
+// ========== 9. API 设置面板 ==========
+const apiSettingsBody = document.getElementById('api-settings-body');
+const apiSettingsToggle = document.getElementById('api-settings-toggle');
+const apiSettingsHeader = document.getElementById('api-settings-header');
+const apiKeyInput = document.getElementById('api-key-input');
+const apiBaseURLInput = document.getElementById('api-base-url-input');
+const apiModelInput = document.getElementById('api-model-input');
+const apiSaveBtn = document.getElementById('api-save-btn');
+const apiSaveStatus = document.getElementById('api-save-status');
+
+// 折叠/展开设置面板（默认折叠）
+let settingsExpanded = false;
+function toggleSettings() {
+  settingsExpanded = !settingsExpanded;
+  if (settingsExpanded) {
+    apiSettingsBody.classList.remove('collapsed');
+    apiSettingsToggle.classList.remove('collapsed');
+    apiSettingsToggle.textContent = '▲';
+  } else {
+    apiSettingsBody.classList.add('collapsed');
+    apiSettingsToggle.classList.add('collapsed');
+    apiSettingsToggle.textContent = '▼';
+  }
+}
+apiSettingsToggle.onclick = toggleSettings;
+apiSettingsHeader.onclick = (e) => {
+  if (e.target !== apiSettingsToggle) toggleSettings();
+};
+
+// 页面加载时从服务器获取当前配置
+async function loadAPIConfig() {
+  try {
+    const res = await fetch('/api/config');
+    const data = await res.json();
+    if (data.success) {
+      apiKeyInput.value = data.config.apiKey || '';
+      apiBaseURLInput.value = data.config.baseURL || '';
+      apiModelInput.value = data.config.model || '';
+    }
+  } catch (err) {
+    console.error('加载 API 配置失败:', err);
+  }
+}
+loadAPIConfig();
+
+// 保存设置
+apiSaveBtn.onclick = async () => {
+  const apiKey = apiKeyInput.value.trim();
+  const baseURL = apiBaseURLInput.value.trim();
+  const model = apiModelInput.value.trim();
+
+  if (!apiKey) { setStatus('请输入 API Key', 'error'); return; }
+  if (!baseURL) { setStatus('请输入 Base URL', 'error'); return; }
+  if (!model) { setStatus('请输入模型名称', 'error'); return; }
+
+  apiSaveStatus.textContent = '保存中...';
+  apiSaveStatus.className = '';
+  apiSaveBtn.disabled = true;
+
+  try {
+    const res = await fetch('/api/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ apiKey, baseURL, model }),
+    });
+    const data = await res.json();
+    if (data.success) {
+      setStatus('✅ ' + data.message, 'success');
+      // 如果 key 没变（脱敏的），保持原值；否则刷新显示脱敏 key
+      loadAPIConfig();
+    } else {
+      setStatus('❌ ' + data.error, 'error');
+    }
+  } catch (err) {
+    setStatus('❌ 保存失败: ' + err.message, 'error');
+  } finally {
+    apiSaveBtn.disabled = false;
+  }
+};
+
+function setStatus(msg, type) {
+  apiSaveStatus.textContent = msg;
+  apiSaveStatus.className = type;
+}
+
+// ========== 10. 拖拽调节左右区域大小 ==========
 let isDragging = false;
 
 divider.addEventListener('mousedown', (e) => {

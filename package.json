@@ -1,9 +1,13 @@
 {
   "name": "ai-pdf-reader",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "论文AI助手 - 桌面版",
+  "main": "electron-main.js",
   "scripts": {
+    "start": "node start-electron.js",
+    "server": "node server.js",
+    "build": "electron-builder --win portable",
+    "build:installer": "electron-builder --win nsis",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [],
@@ -18,5 +22,55 @@
     "openai": "^6.39.0",
     "pdf-parse": "^2.4.5",
     "pdfjs-dist": "^3.11.174"
+  },
+  "devDependencies": {
+    "electron": "^43.1.0",
+    "electron-builder": "^26.15.3"
+  },
+  "build": {
+    "appId": "com.ai-pdf-reader.app",
+    "productName": "论文AI助手",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron-main.js",
+      "start-electron.js",
+      "server.js",
+      "public/**/*",
+      "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": ".env.example",
+        "to": ".env.example"
+      }
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "public/**",
+      "node_modules/pdfjs-dist/build/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        },
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": ["zh_CN", "en_US"],
+      "shortcutName": "论文AI助手"
+    },
+    "portable": {
+      "artifactName": "论文AI助手-${version}-portable.exe"
+    }
   }
 }

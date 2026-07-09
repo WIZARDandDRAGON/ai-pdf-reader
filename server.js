@@ -1,35 +1,167 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const fs = require('fs');
 const multer = require('multer');
-require('dotenv').config();
+require('dotenv').config({ quiet: true });
 const OpenAI = require('openai');
 
 const pdfjsLib = require('pdfjs-dist');
 pdfjsLib.GlobalWorkerOptions.workerSrc = false;
 
 const app = express();
-const port = 3000;
+const port = process.env.PORT || 3000;
 
-const openai = new OpenAI({
-  apiKey: process.env.DEEPSEEK_API_KEY,
-  baseURL: 'https://api.deepseek.com/v1',
-});
+// ========== 打包后路径兼容（ASAR unpack） ==========
+// 打包后文件在 app.asar 内，但 static 文件被 unpack 到 app.asar.unpacked/
+const isPackaged = __dirname.endsWith('.asar');
+function resolvePath(relativePath) {
+  if (isPackaged) {
+    return path.join(__dirname + '.unpacked', relativePath);
+  }
+  return path.join(__dirname, relativePath);
+}
+
+// ========== API 配置管理 ==========
+// 打包后在 resources/ 目录下存储配置，开发时在项目根目录
+const configDir = isPackaged ? path.join(__dirname, '..') : __dirname;
+const CONFIG_FILE_FINAL = path.join(configDir, 'api-config.json');
+
+function getConfigFilePath() {
+  return CONFIG_FILE_FINAL;
+}
+
+// 默认配置（从环境变量读取，或使用 DeepSeek 默认值）
+function getDefaultConfig() {
+  return {
+    apiKey: process.env.DEEPSEEK_API_KEY || '',
+    baseURL: process.env.API_BASE_URL || 'https://api.deepseek.com/v1',
+    model: process.env.API_MODEL || 'deepseek-chat',
+  };
+}
+
+// 从文件加载配置，文件不存在则用默认值
+function loadConfig() {
+  try {
+    const configPath = getConfigFilePath();
+    if (fs.existsSync(configPath)) {
+      const saved = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+      // 合并：文件中的值优先，缺失的用默认值补全
+      const defaults = getDefaultConfig();
+      return {
+        apiKey: saved.apiKey || defaults.apiKey,
+        baseURL: saved.baseURL || defaults.baseURL,
+        model: saved.model || defaults.model,
+      };
+    }
+  } catch (e) {
+    console.error('读取 API 配置文件失败:', e.message);
+  }
+  return getDefaultConfig();
+}
+
+// 保存配置到文件
+function saveConfig(config) {
+  try {
+    const configPath = getConfigFilePath();
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+  } catch (e) {
+    console.error('保存 API 配置文件失败:', e.message);
+  }
+}
+
+// 当前配置 & OpenAI 客户端（延迟创建，避免 API Key 为空时崩溃）
+let apiConfig = loadConfig();
+let openai = null;
+
+function getOpenAI() {
+  if (!openai) {
+    if (!apiConfig.apiKey) {
+      throw new Error('请先在 API 设置中配置 API Key');
+    }
+    openai = new OpenAI({
+      apiKey: apiConfig.apiKey,
+      baseURL: apiConfig.baseURL,
+    });
+  }
+  return openai;
+}
+
+// 重建 OpenAI 客户端（配置变更时调用）
+function rebuildOpenAI() {
+  openai = null;
+}
 
 app.use(cors());
 app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(resolvePath('public')));
+// 提供本地 pdfjs-dist 文件（离线可用）
+app.use('/pdfjs', express.static(resolvePath('node_modules/pdfjs-dist/build')));
 
 const upload = multer({ storage: multer.memoryStorage() });
 
 let fullPaperText = '';
 
+// ========== API: 获取当前配置（API Key 脱敏） ==========
+app.get('/api/config', (req, res) => {
+  const maskedKey = apiConfig.apiKey
+    ? apiConfig.apiKey.slice(0, 6) + '****' + apiConfig.apiKey.slice(-4)
+    : '';
+  res.json({
+    success: true,
+    config: {
+      apiKey: maskedKey,
+      baseURL: apiConfig.baseURL,
+      model: apiConfig.model,
+    },
+  });
+});
+
+// ========== API: 更新配置 ==========
+app.post('/api/config', (req, res) => {
+  try {
+    const { apiKey, baseURL, model } = req.body;
+
+    if (!apiKey || !apiKey.trim()) {
+      return res.status(400).json({ success: false, error: 'API Key 不能为空' });
+    }
+    if (!baseURL || !baseURL.trim()) {
+      return res.status(400).json({ success: false, error: 'Base URL 不能为空' });
+    }
+    if (!model || !model.trim()) {
+      return res.status(400).json({ success: false, error: '模型名称不能为空' });
+    }
+
+    // 更新配置：如果用户输入的不是脱敏后的 key，则使用新 key
+    const isMaskedKey = apiKey.includes('****');
+    if (isMaskedKey) {
+      // 用户没改 key，保持原值
+    } else {
+      apiConfig.apiKey = apiKey.trim();
+    }
+    apiConfig.baseURL = baseURL.trim();
+    apiConfig.model = model.trim();
+
+    // 持久化保存
+    saveConfig(apiConfig);
+
+    // 重建 OpenAI 客户端
+    rebuildOpenAI();
+
+    console.log('API 配置已更新:', { baseURL: apiConfig.baseURL, model: apiConfig.model });
+    res.json({ success: true, message: '配置已保存' });
+  } catch (error) {
+    console.error('更新配置失败:', error);
+    res.status(500).json({ success: false, error: error.message });
+  }
+});
+
 // ========== 处理选中文字 ==========
 app.post('/api/chat', async (req, res) => {
   try {
     const { messages } = req.body;
-    const completion = await openai.chat.completions.create({
-      model: 'deepseek-chat',
+    const completion = await getOpenAI().chat.completions.create({
+      model: apiConfig.model,
       messages,
       temperature: 0.3,
     });
@@ -141,8 +273,8 @@ app.post('/api/ask-full', async (req, res) => {
       { role: 'user', content: question },
     ];
 
-    const completion = await openai.chat.completions.create({
-      model: 'deepseek-chat',
+    const completion = await getOpenAI().chat.completions.create({
+      model: apiConfig.model,
       messages,
       temperature: 0.3,
     });
@@ -178,6 +310,12 @@ function groupItemsByLine(items, tolerance) {
   return lines;
 }
 
-app.listen(port, () => {
-  console.log(`服务已启动：http://localhost:${port}`);
-});
+// 导出 app 供 Electron 使用
+module.exports = app;
+
+// 仅在直接运行时启动服务器（不是被 require 时）
+if (require.main === module) {
+  app.listen(port, () => {
+    console.log(`服务已启动：http://localhost:${port}`);
+  });
+}
