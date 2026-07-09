@@ -1,5 +1,5 @@
 # 论文AI助手
-
+仓库地址：https://github.com/WIZARDandDRAGON/ai-pdf-reader
 一个基于 Electron 的桌面应用，集 PDF 阅读与 AI 辅助功能于一体，帮助研究者高效阅读和分析学术论文。
 
 ## 功能特性
