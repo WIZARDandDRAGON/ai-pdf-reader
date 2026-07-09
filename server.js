@@ -23,8 +23,9 @@ function resolvePath(relativePath) {
 }
 
 // ========== API 配置管理 ==========
-// 打包后在 resources/ 目录下存储配置，开发时在项目根目录
-const configDir = isPackaged ? path.join(__dirname, '..') : __dirname;
+// Electron 环境：使用 userData 目录（%APPDATA%），确保便携版关闭后配置不丢失
+// 开发/网页模式：使用项目根目录
+const configDir = process.env.USER_DATA_PATH || __dirname;
 const CONFIG_FILE_FINAL = path.join(configDir, 'api-config.json');
 
 function getConfigFilePath() {

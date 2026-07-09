@@ -1,6 +1,9 @@
 const { app, BrowserWindow, dialog } = require('electron');
 const path = require('path');
 
+// 将用户数据目录传给 server.js，确保配置持久化（便携版解压到临时目录）
+process.env.USER_DATA_PATH = app.getPath('userData');
+
 // 启动 Express 服务器
 const serverApp = require('./server.js');
 const port = process.env.PORT || 3000;
